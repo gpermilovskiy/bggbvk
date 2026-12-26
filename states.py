@@ -1,9 +1,5 @@
 from vkbottle import BaseStateGroup
 
-class SignupState(BaseStateGroup):
+class EventState(BaseStateGroup):
     CHOOSE_NIGHT = 1
-
-class BookState(BaseStateGroup):
-    ENTER_DATE = 1
-    ENTER_TIME = 2
-    ENTER_TABLE = 3
+    CHOOSE_TABLE = 2

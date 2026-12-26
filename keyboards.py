@@ -5,14 +5,13 @@ def main_keyboard():
     kb.add(Text("Игры"), color=KeyboardButtonColor.PRIMARY)
     kb.add(Text("Афиша"), color=KeyboardButtonColor.SECONDARY)
     kb.row()
-    kb.add(Text("Записаться"), color=KeyboardButtonColor.POSITIVE)
-    kb.add(Text("Забронировать стол"), color=KeyboardButtonColor.POSITIVE)
+    kb.add(Text("Запись и бронь"), color=KeyboardButtonColor.POSITIVE)
     return kb.get_json()
 
 def nights_keyboard(nights):
     kb = Keyboard(one_time=True)
-    for night in nights:
-        kb.add(Text(f"{night['id']}. {night['title']} ({night['date']})"))
+    for nid, title, date in nights:
+        kb.add(Text(f"{nid}. {title} ({date})"))
         kb.row()
     kb.add(Text("Отмена"), color=KeyboardButtonColor.NEGATIVE)
     return kb.get_json()
