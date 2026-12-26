@@ -1,7 +1,55 @@
+import re
+import dateparser
 from datetime import datetime, timedelta
 from db import get_db, get_tables_count
 
 DATE_FMT = "%Y-%m-%d %H:%M"
+
+NUM_WORDS = {
+    "один": "1", "одна": "1",
+    "два": "2", "две": "2",
+    "три": "3",
+    "четыре": "4",
+    "пять": "5",
+    "шесть": "6",
+    "семь": "7",
+    "восемь": "8",
+    "девять": "9",
+    "десять": "10",
+    "одиннадцать": "11",
+    "двенадцать": "12",
+}
+
+def normalize_russian_time(text: str) -> str:
+    text = text.lower()
+    for word, num in NUM_WORDS.items():
+        text = re.sub(rf"\b{word}\b", num, text)
+    text = re.sub(r"\bдня\b", "pm", text)
+    text = re.sub(r"\bвечера\b", "pm", text)
+    text = re.sub(r"\bутра\b", "am", text)
+    text = re.sub(r"\bночи\b", "am", text)
+    text = text.replace("среду", "среда")
+    text = text.replace("пятницу", "пятница")
+    text = text.replace("субботу", "суббота")
+    return text
+
+def parse_datetime_flexible(text: str):
+    text = (text or "").strip()
+    if not text:
+        return None
+    try:
+        return datetime.strptime(text, DATE_FMT)
+    except ValueError:
+        pass
+    normalized = normalize_russian_time(text)
+    settings = {
+        "PREFER_DATES_FROM": "future",
+        "TIMEZONE": "Europe/Moscow",
+        "TO_TIMEZONE": "Europe/Moscow",
+        "RETURN_AS_TIMEZONE_AWARE": False,
+        "DATE_ORDER": "DMY",
+    }
+    return dateparser.parse(normalized, languages=["ru", "en"], settings=settings)
 
 async def get_overlapping_events(start_str: str, end_str: str, exclude_id=None):
     async with get_db() as db:

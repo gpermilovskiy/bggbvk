@@ -5,7 +5,12 @@ from db import activate_user, deactivate_user, get_db, is_activated
 from keyboards import main_keyboard, cancel_keyboard, admin_keyboard
 from states import SignupState, AdminState
 from rules import ActivatedRule
-from services import check_tables_available, suggest_slots, format_slot
+from services import (
+    check_tables_available,
+    suggest_slots,
+    format_slot,
+    parse_datetime_flexible,
+)
 
 bot = Bot(token=VK_TOKEN)
 
@@ -20,7 +25,6 @@ def is_cancel(message: Message) -> bool:
     return (message.text or "").strip().lower() in ("отмена", "/cancel")
 
 async def get_upcoming_events():
-    """Мероприятия на сегодня + 7 дней."""
     now = datetime.now()
     start = now.replace(hour=0, minute=0, second=0, microsecond=0).strftime(DATE_FMT)
     end = (now + timedelta(days=7)).replace(hour=23, minute=59, second=0, microsecond=0).strftime(DATE_FMT)
@@ -324,7 +328,14 @@ async def add_event_title(message: Message):
         await message.answer("Админ-панель:", keyboard=admin_keyboard())
         return
     await bot.state_dispenser.set(message.peer_id, AdminState.EVENT_START, title=message.text.strip())
-    await message.answer("Введите дату и время начала (YYYY-MM-DD HH:MM):", keyboard=cancel_keyboard())
+    await message.answer(
+        "Введите дату и время начала. Можно свободно, например:\n"
+        "• 2026-01-15 19:00\n"
+        "• завтра в 19:00\n"
+        "• в среду в два часа дня\n"
+        "• через неделю в 18:30",
+        keyboard=cancel_keyboard(),
+    )
 
 @bot.on.message(DM_ONLY, ACTIVE, state=AdminState.EVENT_START)
 async def add_event_start(message: Message):
@@ -333,16 +344,31 @@ async def add_event_start(message: Message):
         await message.answer("Админ-панель:", keyboard=admin_keyboard())
         return
     text = (message.text or "").strip()
-    try:
-        start_dt = datetime.strptime(text, DATE_FMT)
-    except ValueError:
-        await message.answer("Неверный формат. Используйте YYYY-MM-DD HH:MM")
+    start_dt = parse_datetime_flexible(text)
+    if not start_dt:
+        await message.answer(
+            "Не удалось распознать дату. Примеры:\n"
+            "• 2026-01-15 19:00\n"
+            "• завтра в 19:00\n"
+            "• в среду в два часа дня"
+        )
+        return
+    if start_dt <= datetime.now():
+        await message.answer(
+            "Дата начала должна быть в будущем. Примеры: «завтра в 19:00», «в среду в 14:00»."
+        )
         return
     start_str = start_dt.strftime(DATE_FMT)
     st = await bot.state_dispenser.get(message.peer_id)
     title = st.payload.get("title", "") if st else ""
     await bot.state_dispenser.set(message.peer_id, AdminState.EVENT_END, title=title, start=start_str)
-    await message.answer("Введите дату и время окончания (YYYY-MM-DD HH:MM):", keyboard=cancel_keyboard())
+    await message.answer(
+        "Введите дату и время окончания. Можно так же свободно:\n"
+        "• 2026-01-15 22:00\n"
+        "• завтра в 22:00\n"
+        "• в среду в два часа дня",
+        keyboard=cancel_keyboard(),
+    )
 
 @bot.on.message(DM_ONLY, ACTIVE, state=AdminState.EVENT_END)
 async def add_event_end(message: Message):
@@ -351,10 +377,11 @@ async def add_event_end(message: Message):
         await message.answer("Админ-панель:", keyboard=admin_keyboard())
         return
     text = (message.text or "").strip()
-    try:
-        end_dt = datetime.strptime(text, DATE_FMT)
-    except ValueError:
-        await message.answer("Неверный формат. Используйте YYYY-MM-DD HH:MM")
+    end_dt = parse_datetime_flexible(text)
+    if not end_dt:
+        await message.answer(
+            "Не удалось распознать дату. Примеры: «2026-01-15 22:00», «завтра в 22:00»."
+        )
         return
     st = await bot.state_dispenser.get(message.peer_id)
     title = st.payload.get("title", "") if st else ""
@@ -363,7 +390,7 @@ async def add_event_end(message: Message):
         start_dt = datetime.strptime(start_str, DATE_FMT)
     except (ValueError, TypeError):
         await bot.state_dispenser.set(message.peer_id, AdminState.EVENT_START, title=title)
-        await message.answer("Введите дату начала заново (YYYY-MM-DD HH:MM):", keyboard=cancel_keyboard())
+        await message.answer("Введите дату начала заново:", keyboard=cancel_keyboard())
         return
     if end_dt <= start_dt:
         await message.answer("Дата окончания должна быть позже даты начала. Введите дату окончания:")
@@ -399,7 +426,7 @@ async def add_event_tables(message: Message):
         end_dt = datetime.strptime(end_str, DATE_FMT)
     except (ValueError, TypeError):
         await bot.state_dispenser.set(message.peer_id, AdminState.EVENT_START, title=title)
-        await message.answer("Введите дату начала заново (YYYY-MM-DD HH:MM):", keyboard=cancel_keyboard())
+        await message.answer("Введите дату начала заново:", keyboard=cancel_keyboard())
         return
 
     ok, free, total, events = await check_tables_available(start_str, end_str, tables_needed)
@@ -407,7 +434,7 @@ async def add_event_tables(message: Message):
         msg = await tables_failure_text(start_dt, end_dt, tables_needed, free, total, events)
         await bot.state_dispenser.set(message.peer_id, AdminState.EVENT_START, title=title)
         await message.answer(
-            msg + "\n\nВведите новую дату начала (YYYY-MM-DD HH:MM) или «Отмена»:",
+            msg + "\n\nВведите новую дату начала (можно свободно) или «Отмена»:",
             keyboard=cancel_keyboard(),
         )
         return
@@ -543,7 +570,10 @@ async def edit_event_choose(message: Message):
             await message.answer("Мероприятие с таким ID не найдено.")
             return
     await bot.state_dispenser.set(message.peer_id, AdminState.EDIT_EVENT_START, eid=eid)
-    await message.answer("Введите новую дату начала (YYYY-MM-DD HH:MM):", keyboard=cancel_keyboard())
+    await message.answer(
+        "Введите новую дату начала. Можно свободно: «2026-01-15 19:00», «завтра в 19:00», «в среду в два часа дня».",
+        keyboard=cancel_keyboard(),
+    )
 
 @bot.on.message(DM_ONLY, ACTIVE, state=AdminState.EDIT_EVENT_START)
 async def edit_event_start(message: Message):
@@ -552,17 +582,24 @@ async def edit_event_start(message: Message):
         await message.answer("Админ-панель:", keyboard=admin_keyboard())
         return
     text = (message.text or "").strip()
-    try:
-        start_dt = datetime.strptime(text, DATE_FMT)
-    except ValueError:
-        await message.answer("Неверный формат. Используйте YYYY-MM-DD HH:MM")
+    start_dt = parse_datetime_flexible(text)
+    if not start_dt:
+        await message.answer(
+            "Не удалось распознать дату. Примеры: «2026-01-15 19:00», «завтра в 19:00»."
+        )
         return
+    if start_dt <= datetime.now():
+        await message.answer("Дата начала должна быть в будущем. Введите другую дату или «Отмена».")
+        return
+    start_str = start_dt.strftime(DATE_FMT)
     st = await bot.state_dispenser.get(message.peer_id)
     eid = st.payload.get("eid") if st else None
     await bot.state_dispenser.set(
-        message.peer_id, AdminState.EDIT_EVENT_END, eid=eid, start=start_dt.strftime(DATE_FMT)
+        message.peer_id, AdminState.EDIT_EVENT_END, eid=eid, start=start_str
     )
-    await message.answer("Введите новую дату окончания (YYYY-MM-DD HH:MM):", keyboard=cancel_keyboard())
+    await message.answer(
+        "Введите новую дату окончания (можно свободно):", keyboard=cancel_keyboard()
+    )
 
 @bot.on.message(DM_ONLY, ACTIVE, state=AdminState.EDIT_EVENT_END)
 async def edit_event_end(message: Message):
@@ -571,10 +608,11 @@ async def edit_event_end(message: Message):
         await message.answer("Админ-панель:", keyboard=admin_keyboard())
         return
     text = (message.text or "").strip()
-    try:
-        end_dt = datetime.strptime(text, DATE_FMT)
-    except ValueError:
-        await message.answer("Неверный формат. Используйте YYYY-MM-DD HH:MM")
+    end_dt = parse_datetime_flexible(text)
+    if not end_dt:
+        await message.answer(
+            "Не удалось распознать дату. Примеры: «2026-01-15 22:00», «завтра в 22:00»."
+        )
         return
     st = await bot.state_dispenser.get(message.peer_id)
     payload = st.payload if st else {}
@@ -584,17 +622,18 @@ async def edit_event_end(message: Message):
         start_dt = datetime.strptime(start_str, DATE_FMT)
     except (ValueError, TypeError):
         await bot.state_dispenser.set(message.peer_id, AdminState.EDIT_EVENT_START, eid=eid)
-        await message.answer("Введите дату начала заново (YYYY-MM-DD HH:MM):", keyboard=cancel_keyboard())
+        await message.answer("Введите дату начала заново:", keyboard=cancel_keyboard())
         return
     if end_dt <= start_dt:
         await message.answer("Дата окончания должна быть позже даты начала. Введите дату окончания:")
         return
+    end_str = end_dt.strftime(DATE_FMT)
     await bot.state_dispenser.set(
         message.peer_id,
         AdminState.EDIT_EVENT_TABLES,
         eid=eid,
         start=start_str,
-        end=end_dt.strftime(DATE_FMT),
+        end=end_str,
     )
     await message.answer("Введите необходимое количество столов:", keyboard=cancel_keyboard())
 
@@ -622,7 +661,7 @@ async def edit_event_tables(message: Message):
         end_dt = datetime.strptime(end_str, DATE_FMT)
     except (ValueError, TypeError):
         await bot.state_dispenser.set(message.peer_id, AdminState.EDIT_EVENT_START, eid=eid)
-        await message.answer("Введите дату начала заново (YYYY-MM-DD HH:MM):", keyboard=cancel_keyboard())
+        await message.answer("Введите дату начала заново:", keyboard=cancel_keyboard())
         return
 
     ok, free, total, events = await check_tables_available(
@@ -634,7 +673,7 @@ async def edit_event_tables(message: Message):
         )
         await bot.state_dispenser.set(message.peer_id, AdminState.EDIT_EVENT_START, eid=eid)
         await message.answer(
-            msg + "\n\nВведите новую дату начала (YYYY-MM-DD HH:MM) или «Отмена»:",
+            msg + "\n\nВведите новую дату начала (можно свободно) или «Отмена»:",
             keyboard=cancel_keyboard(),
         )
         return
