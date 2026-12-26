@@ -11,7 +11,11 @@ async def get_db():
         await conn.close()
 
 async def init_db():
+<<<<<<< HEAD
     async with get_db() as db:
+=======
+    async with await get_db() as db:
+>>>>>>> f064d9fa030463ba56ba045cbedb37ca01283f39
         await db.execute("""
             CREATE TABLE IF NOT EXISTS users (
                 user_id INTEGER PRIMARY KEY,
@@ -21,6 +25,14 @@ async def init_db():
             )
         """)
         await db.execute("""
+<<<<<<< HEAD
+=======
+            CREATE TABLE IF NOT EXISTS disabled_chats (
+                peer_id INTEGER PRIMARY KEY
+            )
+        """)
+        await db.execute("""
+>>>>>>> f064d9fa030463ba56ba045cbedb37ca01283f39
             CREATE TABLE IF NOT EXISTS games (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 title TEXT NOT NULL,
@@ -53,6 +65,10 @@ async def init_db():
             )
         """)
 
+<<<<<<< HEAD
+=======
+        # Тестовые данные (добавляются только если таблицы пусты)
+>>>>>>> f064d9fa030463ba56ba045cbedb37ca01283f39
         cur = await db.execute("SELECT COUNT(*) FROM games")
         if (await cur.fetchone())[0] == 0:
             await db.executemany(
@@ -74,8 +90,31 @@ async def init_db():
             )
         await db.commit()
 
+<<<<<<< HEAD
 async def is_activated(user_id: int) -> bool:
     async with get_db() as db:
+=======
+async def get_or_create_user(user_id: int, first_name: str = "", last_name: str = ""):
+    async with await get_db() as db:
+        cur = await db.execute("SELECT greeted FROM users WHERE user_id = ?", (user_id,))
+        row = await cur.fetchone()
+        if row is None:
+            await db.execute(
+                "INSERT INTO users (user_id, first_name, last_name) VALUES (?, ?, ?)",
+                (user_id, first_name, last_name),
+            )
+            await db.commit()
+            return False  # новый пользователь
+        return bool(row[0])  # уже приветствовали?
+
+async def mark_greeted(user_id: int):
+    async with await get_db() as db:
+        await db.execute("UPDATE users SET greeted = 1 WHERE user_id = ?", (user_id,))
+        await db.commit()
+
+async def is_activated(user_id: int) -> bool:
+    async with await get_db() as db:
+>>>>>>> f064d9fa030463ba56ba045cbedb37ca01283f39
         cur = await db.execute(
             "SELECT greeted FROM users WHERE user_id = ?", (user_id,)
         )
@@ -83,7 +122,11 @@ async def is_activated(user_id: int) -> bool:
         return bool(row and row[0])
 
 async def activate_user(user_id: int, first_name: str = "", last_name: str = ""):
+<<<<<<< HEAD
     async with get_db() as db:
+=======
+    async with await get_db() as db:
+>>>>>>> f064d9fa030463ba56ba045cbedb37ca01283f39
         await db.execute(
             """INSERT INTO users (user_id, first_name, last_name, greeted)
                VALUES (?, ?, ?, 1)
@@ -93,7 +136,11 @@ async def activate_user(user_id: int, first_name: str = "", last_name: str = "")
         await db.commit()
 
 async def deactivate_user(user_id: int):
+<<<<<<< HEAD
     async with get_db() as db:
+=======
+    async with await get_db() as db:
+>>>>>>> f064d9fa030463ba56ba045cbedb37ca01283f39
         await db.execute(
             "UPDATE users SET greeted = 0 WHERE user_id = ?", (user_id,)
         )
