@@ -1,6 +1,9 @@
 import aiosqlite
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 from config import DB_PATH
+
+DATE_FMT = "%Y-%m-%d %H:%M"
 
 @asynccontextmanager
 async def get_db():
@@ -36,8 +39,11 @@ async def init_db():
             CREATE TABLE IF NOT EXISTS game_nights (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 title TEXT NOT NULL,
-                date TEXT,
-                description TEXT
+                date TEXT NOT NULL,
+                end_date TEXT NOT NULL,
+                description TEXT,
+                tables_needed INTEGER NOT NULL DEFAULT 2,
+                max_participants INTEGER NOT NULL DEFAULT 30
             )
         """)
         await db.execute("""
@@ -49,14 +55,56 @@ async def init_db():
             )
         """)
         await db.execute("""
-            CREATE TABLE IF NOT EXISTS table_bookings (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER,
-                table_number INTEGER,
-                date TEXT,
-                time TEXT
+            CREATE TABLE IF NOT EXISTS club_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT
             )
         """)
+        # Бронирование стола удалено
+        await db.execute("DROP TABLE IF EXISTS table_bookings")
+
+        # Миграция старой game_nights
+        cur = await db.execute("PRAGMA table_info(game_nights)")
+        cols = {row[1] for row in await cur.fetchall()}
+        if "end_date" not in cols:
+            await db.execute("ALTER TABLE game_nights ADD COLUMN end_date TEXT")
+        if "tables_needed" not in cols:
+            await db.execute("ALTER TABLE game_nights ADD COLUMN tables_needed INTEGER DEFAULT 2")
+        if "max_participants" not in cols:
+            await db.execute("ALTER TABLE game_nights ADD COLUMN max_participants INTEGER DEFAULT 30")
+
+        cur = await db.execute("SELECT id, date, end_date FROM game_nights")
+        rows = await cur.fetchall()
+        for nid, date_s, end_s in rows:
+            start_dt = None
+            try:
+                start_dt = datetime.strptime(date_s, DATE_FMT)
+                norm_start = start_dt.strftime(DATE_FMT)
+                if norm_start != date_s:
+                    await db.execute("UPDATE game_nights SET date = ? WHERE id = ?", (norm_start, nid))
+                    date_s = norm_start
+            except (ValueError, TypeError):
+                start_dt = None
+
+            if not end_s:
+                if start_dt:
+                    end_s = (start_dt + timedelta(hours=3)).strftime(DATE_FMT)
+                else:
+                    end_s = date_s
+                await db.execute("UPDATE game_nights SET end_date = ? WHERE id = ?", (end_s, nid))
+            else:
+                try:
+                    end_dt = datetime.strptime(end_s, DATE_FMT)
+                    norm_end = end_dt.strftime(DATE_FMT)
+                    if norm_end != end_s:
+                        await db.execute("UPDATE game_nights SET end_date = ? WHERE id = ?", (norm_end, nid))
+                except (ValueError, TypeError):
+                    pass
+
+        await db.execute("UPDATE game_nights SET tables_needed = 2 WHERE tables_needed IS NULL OR tables_needed <= 0")
+        await db.execute("UPDATE game_nights SET max_participants = 30 WHERE max_participants IS NULL OR max_participants <= 0")
+        await db.execute("INSERT OR IGNORE INTO club_settings (key, value) VALUES ('tables_count', '6')")
+
         cur = await db.execute("SELECT COUNT(*) FROM games")
         if (await cur.fetchone())[0] == 0:
             await db.executemany(
@@ -67,16 +115,51 @@ async def init_db():
                     ("Munchkin", "Юмористическая карточная игра про подземелья. 3–6 игроков, 60–90 минут."),
                 ],
             )
+
         cur = await db.execute("SELECT COUNT(*) FROM game_nights")
         if (await cur.fetchone())[0] == 0:
+            now = datetime.now().replace(second=0, microsecond=0)
+            s1 = (now + timedelta(days=1)).replace(hour=19, minute=0)
+            e1 = s1 + timedelta(hours=3)
+            s2 = (now + timedelta(days=5)).replace(hour=18, minute=0)
+            e2 = s2 + timedelta(hours=3)
             await db.executemany(
-                "INSERT INTO game_nights (title, date, description) VALUES (?, ?, ?)",
+                "INSERT INTO game_nights "
+                "(title, date, end_date, description, tables_needed, max_participants) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
                 [
-                    ("Игротека «Настольный вечер»", "2026-01-15 19:00", "Свободная игра, новичкам поможем с правилами."),
-                    ("Турнир по Catan", "2026-01-22 18:00", "Турнир для опытных игроков, призы."),
+                    (
+                        "Настольный вечер",
+                        s1.strftime(DATE_FMT),
+                        e1.strftime(DATE_FMT),
+                        "Свободная игра, новичкам поможем с правилами.",
+                        2,
+                        20,
+                    ),
+                    (
+                        "Турнир по Catan",
+                        s2.strftime(DATE_FMT),
+                        e2.strftime(DATE_FMT),
+                        "Турнир для опытных игроков, призы.",
+                        3,
+                        30,
+                    ),
                 ],
             )
         await db.commit()
+
+async def get_tables_count() -> int:
+    async with get_db() as db:
+        cur = await db.execute("SELECT value FROM club_settings WHERE key = 'tables_count'")
+        row = await cur.fetchone()
+        if row:
+            try:
+                return int(row[0])
+            except (ValueError, TypeError):
+                return 6
+        await db.execute("INSERT OR IGNORE INTO club_settings (key, value) VALUES ('tables_count', '6')")
+        await db.commit()
+        return 6
 
 async def is_activated(user_id: int) -> bool:
     async with get_db() as db:

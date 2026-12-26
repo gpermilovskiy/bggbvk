@@ -1,9 +1,32 @@
 from vkbottle import BaseStateGroup
 
 class SignupState(BaseStateGroup):
-    CHOOSE_NIGHT = 1
+    CHOOSE_EVENT = 1
 
-class BookState(BaseStateGroup):
-    ENTER_DATE = 1
-    ENTER_TIME = 2
-    ENTER_TABLE = 3
+class AdminState(BaseStateGroup):
+    MENU = 1
+    GAME_TITLE = 2
+    GAME_DESC = 3
+
+    EVENT_TITLE = 4
+    EVENT_START = 5
+    EVENT_END = 6
+    EVENT_TABLES = 7
+    EVENT_MAX = 8
+    EVENT_DESC = 9
+
+    EDIT_GAME_CHOOSE = 10
+    EDIT_GAME_TITLE = 11
+    EDIT_GAME_DESC = 12
+
+    EDIT_EVENT_CHOOSE = 13
+    EDIT_EVENT_START = 14
+    EDIT_EVENT_END = 15
+    EDIT_EVENT_TABLES = 16
+    EDIT_EVENT_MAX = 17
+    EDIT_EVENT_TITLE = 18
+    EDIT_EVENT_DESC = 19
+
+    DELETE_GAME_CHOOSE = 20
+    DELETE_EVENT_CHOOSE = 21
+    LIST_PARTICIPANTS_CHOOSE = 22
