@@ -1,3 +1,4 @@
+import style
 from datetime import datetime, timedelta
 from vkbottle.bot import Bot, Message, rules
 from config import VK_TOKEN, ADMIN_IDS
@@ -16,6 +17,7 @@ bot = Bot(token=VK_TOKEN)
 
 DM_ONLY = rules.PeerRule(from_chat=False)
 ACTIVE = ActivatedRule()
+style.setup(bot, DM_ONLY, ACTIVE)
 DATE_FMT = "%Y-%m-%d %H:%M"
 
 def is_admin(user_id: int) -> bool:

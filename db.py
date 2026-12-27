@@ -5,6 +5,7 @@ from config import DB_PATH
 
 DATE_FMT = "%Y-%m-%d %H:%M"
 
+
 @asynccontextmanager
 async def get_db():
     conn = await aiosqlite.connect(DB_PATH)
@@ -12,6 +13,7 @@ async def get_db():
         yield conn
     finally:
         await conn.close()
+
 
 async def init_db():
     async with get_db() as db:
@@ -60,10 +62,26 @@ async def init_db():
                 value TEXT
             )
         """)
-        # Бронирование стола удалено
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS special_users (
+                user_id INTEGER PRIMARY KEY,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                chance INTEGER NOT NULL DEFAULT 50,
+                prefix TEXT DEFAULT '',
+                suffix TEXT DEFAULT ''
+            )
+        """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS memes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER DEFAULT 0,
+                kind TEXT NOT NULL,
+                value TEXT NOT NULL,
+                description TEXT
+            )
+        """)
         await db.execute("DROP TABLE IF EXISTS table_bookings")
 
-        # Миграция старой game_nights
         cur = await db.execute("PRAGMA table_info(game_nights)")
         cols = {row[1] for row in await cur.fetchall()}
         if "end_date" not in cols:
@@ -105,17 +123,6 @@ async def init_db():
         await db.execute("UPDATE game_nights SET max_participants = 30 WHERE max_participants IS NULL OR max_participants <= 0")
         await db.execute("INSERT OR IGNORE INTO club_settings (key, value) VALUES ('tables_count', '6')")
 
-        cur = await db.execute("SELECT COUNT(*) FROM games")
-        if (await cur.fetchone())[0] == 0:
-            await db.executemany(
-                "INSERT INTO games (title, description) VALUES (?, ?)",
-                [
-                    ("Catan", "Классическая стратегия о колонизации острова. 3–4 игрока, 60–90 минут."),
-                    ("Ticket to Ride", "Семейная игра о железных дорогах. 2–5 игроков, 45–60 минут."),
-                    ("Munchkin", "Юмористическая карточная игра про подземелья. 3–6 игроков, 60–90 минут."),
-                ],
-            )
-
         cur = await db.execute("SELECT COUNT(*) FROM game_nights")
         if (await cur.fetchone())[0] == 0:
             now = datetime.now().replace(second=0, microsecond=0)
@@ -148,6 +155,7 @@ async def init_db():
             )
         await db.commit()
 
+
 async def get_tables_count() -> int:
     async with get_db() as db:
         cur = await db.execute("SELECT value FROM club_settings WHERE key = 'tables_count'")
@@ -161,11 +169,13 @@ async def get_tables_count() -> int:
         await db.commit()
         return 6
 
+
 async def is_activated(user_id: int) -> bool:
     async with get_db() as db:
         cur = await db.execute("SELECT greeted FROM users WHERE user_id = ?", (user_id,))
         row = await cur.fetchone()
         return bool(row[0]) if row else False
+
 
 async def activate_user(user_id: int, first_name: str, last_name: str):
     async with get_db() as db:
@@ -176,7 +186,46 @@ async def activate_user(user_id: int, first_name: str, last_name: str):
         )
         await db.commit()
 
+
 async def deactivate_user(user_id: int):
     async with get_db() as db:
         await db.execute("UPDATE users SET greeted = 0 WHERE user_id = ?", (user_id,))
         await db.commit()
+
+
+async def get_special_user(user_id: int):
+    async with get_db() as db:
+        cur = await db.execute(
+            "SELECT user_id, enabled, chance, prefix, suffix FROM special_users WHERE user_id = ?",
+            (user_id,),
+        )
+        return await cur.fetchone()
+
+
+async def set_special_user(user_id: int, enabled: int = 1, chance: int = 50, prefix: str = "", suffix: str = ""):
+    async with get_db() as db:
+        await db.execute(
+            "INSERT INTO special_users (user_id, enabled, chance, prefix, suffix) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled, chance=excluded.chance, "
+            "prefix=excluded.prefix, suffix=excluded.suffix",
+            (user_id, int(bool(enabled)), max(0, min(100, int(chance))), prefix or "", suffix or ""),
+        )
+        await db.commit()
+
+
+async def add_meme(user_id: int, kind: str, value: str, description: str = ""):
+    async with get_db() as db:
+        await db.execute(
+            "INSERT INTO memes (user_id, kind, value, description) VALUES (?, ?, ?, ?)",
+            (int(user_id), kind, value, description or ""),
+        )
+        await db.commit()
+
+
+async def get_random_meme(user_id: int):
+    async with get_db() as db:
+        cur = await db.execute(
+            "SELECT kind, value FROM memes WHERE user_id = ? OR user_id = 0 ORDER BY RANDOM() LIMIT 1",
+            (user_id,),
+        )
+        return await cur.fetchone()

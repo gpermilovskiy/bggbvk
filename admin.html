@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Редактор базы настолок</title>
+    <style>
+        body { font-family: system-ui, sans-serif; margin: 20px; background: #f5f5f5; }
+        h1, h2 { color: #333; }
+        table { border-collapse: collapse; width: 100%; background: #fff; margin-bottom: 30px; }
+        th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+        th { background: #e0e0e0; }
+        input, textarea { width: 100%; box-sizing: border-box; }
+        button { margin: 5px; padding: 6px 12px; cursor: pointer; }
+        .actions { margin: 10px 0; }
+        .hint { color: #666; font-size: 0.9em; }
+    </style>
+</head>
+<body>
+<h1>Редактор базы настольных игр и мероприятий</h1>
+<p class="hint">Изменения сохраняются в localStorage. Для переноса в базу нажмите «Экспорт SQL».</p>
+
+<h2>Игры</h2>
+<table id="games-table">
+    <thead>
+        <tr><th>ID</th><th>Название</th><th>Описание</th><th>Сложность (1-5)</th><th>Мин. игроков</th><th>Макс. игроков</th><th></th></tr>
+    </thead>
+    <tbody></tbody>
+</table>
+<button onclick="addGame()">+ Добавить игру</button>
+
+<h2>Мероприятия</h2>
+<table id="events-table">
+    <thead>
+        <tr><th>ID</th><th>Название</th><th>Начало</th><th>Окончание</th><th>Столов</th><th>Макс. участников</th><th>Описание</th><th></th></tr>
+    </thead>
+    <tbody></tbody>
+</table>
+<button onclick="addEvent()">+ Добавить мероприятие</button>
+
+<div class="actions">
+    <button onclick="exportSQL()">Экспорт SQL</button>
+    <button onclick="resetData()">Сбросить данные</button>
+</div>
+
+<pre id="sql-output" style="background:#222;color:#0f0;padding:10px;overflow:auto;"></pre>
+
+<script>
+const GAMES_KEY = 'bgg_games';
+const EVENTS_KEY = 'bgg_events';
+
+let games = JSON.parse(localStorage.getItem(GAMES_KEY) || '[]');
+let events = JSON.parse(localStorage.getItem(EVENTS_KEY) || '[]');
+
+function save() {
+    localStorage.setItem(GAMES_KEY, JSON.stringify(games));
+    localStorage.setItem(EVENTS_KEY, JSON.stringify(events));
+    render();
+}
+
+function render() {
+    const gtbody = document.querySelector('#games-table tbody');
+    gtbody.innerHTML = '';
+    games.forEach((g, i) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td>${g.id || ''}</td>
+            <td><input value="${escapeHtml(g.title || '')}" onchange="games[${i}].title=this.value;save()"></td>
+            <td><textarea onchange="games[${i}].description=this.value;save()">${escapeHtml(g.description || '')}</textarea></td>
+            <td><input type="number" min="1" max="5" value="${g.complexity || 3}" onchange="games[${i}].complexity=+this.value;save()"></td>
+            <td><input type="number" min="1" value="${g.min_players || 2}" onchange="games[${i}].min_players=+this.value;save()"></td>
+            <td><input type="number" min="1" value="${g.max_players || 4}" onchange="games[${i}].max_players=+this.value;save()"></td>
+            <td><button onclick="removeGame(${i})">✕</button></td>
+        `;
+        gtbody.appendChild(tr);
+    });
+
+    const etbody = document.querySelector('#events-table tbody');
+    etbody.innerHTML = '';
+    events.forEach((e, i) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td>${e.id || ''}</td>
+            <td><input value="${escapeHtml(e.title || '')}" onchange="events[${i}].title=this.value;save()"></td>
+            <td><input value="${escapeHtml(e.date || '')}" placeholder="YYYY-MM-DD HH:MM" onchange="events[${i}].date=this.value;save()"></td>
+            <td><input value="${escapeHtml(e.end_date || '')}" placeholder="YYYY-MM-DD HH:MM" onchange="events[${i}].end_date=this.value;save()"></td>
+            <td><input type="number" min="1" value="${e.tables_needed || 2}" onchange="events[${i}].tables_needed=+this.value;save()"></td>
+            <td><input type="number" min="1" value="${e.max_participants || 30}" onchange="events[${i}].max_participants=+this.value;save()"></td>
+            <td><textarea onchange="events[${i}].description=this.value;save()">${escapeHtml(e.description || '')}</textarea></td>
+            <td><button onclick="removeEvent(${i})">✕</button></td>
+        `;
+        etbody.appendChild(tr);
+    });
+}
+
+function escapeHtml(s) {
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function addGame() {
+    games.push({ title: 'Новая игра', description: '', complexity: 3, min_players: 2, max_players: 4 });
+    save();
+}
+
+function removeGame(i) {
+    games.splice(i, 1);
+    save();
+}
+
+function addEvent() {
+    events.push({ title: 'Новое мероприятие', date: '', end_date: '', tables_needed: 2, max_participants: 30, description: '' });
+    save();
+}
+
+function removeEvent(i) {
+    events.splice(i, 1);
+    save();
+}
+
+function exportSQL() {
+    let sql = '';
+    games.forEach(g => {
+        const title = (g.title || '').replace(/'/g, "''");
+        const desc = (g.description || '').replace(/'/g, "''");
+        sql += `INSERT INTO games (title, description, complexity, min_players, max_players) VALUES ('${title}', '${desc}', ${g.complexity || 3}, ${g.min_players || 2}, ${g.max_players || 4});\n`;
+    });
+    events.forEach(e => {
+        const title = (e.title || '').replace(/'/g, "''");
+        const desc = (e.description || '').replace(/'/g, "''");
+        const date = (e.date || '').replace(/'/g, "''");
+        const endDate = (e.end_date || '').replace(/'/g, "''");
+        sql += `INSERT INTO game_nights (title, date, end_date, description, tables_needed, max_participants) VALUES ('${title}', '${date}', '${endDate}', '${desc}', ${e.tables_needed || 2}, ${e.max_participants || 30});\n`;
+    });
+    document.getElementById('sql-output').textContent = sql || '-- Нет данных для экспорта';
+}
+
+function resetData() {
+    if (confirm('Сбросить все локальные изменения?')) {
+        games = [];
+        events = [];
+        save();
+    }
+}
+
+// Автозагрузка игр из импорта, если localStorage пуст
+if (games.length === 0) {
+    // Сюда можно вставить предзаполненный список, но проще загрузить через import_collection.py
+}
+
+render();
+</script>
+</body>
+</html>
